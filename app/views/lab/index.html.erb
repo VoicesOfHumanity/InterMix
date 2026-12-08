@@ -6,23 +6,48 @@
 </p>
 
 <div class="qgrid">
-  <% @questions.each do |q| %>
-    <a class="card qcard" href="<%= lab_question_path(q) %>">
-      <h2><%= q.title %></h2>
-      <% if q.intro.present? %><p class="muted small"><%= q.intro %></p><% end %>
-      <div class="small muted">
-        <%= pluralize(q.live_answers.count, 'answer') %> · <%= pluralize(q.participant_count, 'person', plural: 'people') %> voting
-      </div>
-      <% if (lead = @leaders[q.id]) %>
-        <div class="leader">
-          <span class="muted small">Most common ground so far:</span><br>
-          &ldquo;<%= lead.answer.body %>&rdquo;
-          <span class="muted small">&mdash; picked by at least <%= lab_pct(lead.groups.values.flat_map(&:values).select(&:enough?).map(&:rate).min) %> of every group</span>
+  <% @questions.each_with_index do |q, i| %>
+    <div class="qitem">
+      <a class="card qcard<%= ' hidden-q' unless q.active %>" href="<%= lab_question_path(q) %>">
+        <h2><%= q.title %><% unless q.active %> <span class="badge demo">hidden</span><% end %></h2>
+        <% if q.intro.present? %><p class="muted small"><%= q.intro %></p><% end %>
+        <div class="small muted">
+          <%= pluralize(q.live_answers.count, 'answer') %> · <%= pluralize(q.participant_count, 'person', plural: 'people') %> voting
+        </div>
+        <% if (lead = @leaders[q.id]) %>
+          <div class="leader">
+            <span class="muted small">Most common ground so far:</span><br>
+            &ldquo;<%= lead.answer.body %>&rdquo;
+            <span class="muted small">&mdash; picked by at least <%= lab_pct(lead.groups.values.flat_map(&:values).select(&:enough?).map(&:rate).min) %> of every group</span>
+          </div>
+        <% end %>
+      </a>
+      <% if @admin %>
+        <div class="admin">
+          <% if i > 0 %><%= button_to 'move up', lab_move_path(q, dir: 'up'), form_class: 'inline' %> · <% end %>
+          <% if i < @questions.size - 1 %><%= button_to 'move down', lab_move_path(q, dir: 'down'), form_class: 'inline' %> · <% end %>
+          <%= button_to(q.active ? 'hide' : 'show again', lab_visibility_path(q, active: q.active ? '0' : '1'), form_class: 'inline') %>
+          <% if q.item_id %> · <%= link_to 'forum post', view_item_path(q.item_id) %><% end %>
         </div>
       <% end %>
-    </a>
+    </div>
   <% end %>
 </div>
 <% if @questions.empty? %>
   <p class="card muted">No questions are open yet.</p>
+<% end %>
+
+<% if @admin %>
+  <div class="card stack" style="margin-top: 24px;">
+    <h2 style="margin: 0;">Add a question <span class="badge demo">sysadmins only</span></h2>
+    <%= form_with url: lab_questions_path, method: :post, local: true, id: 'questionform', class: 'stack' do %>
+      <textarea name="title" maxlength="<%= LabController::MAX_TITLE %>" required minlength="5" style="min-height: 0;" rows="2"
+                placeholder="The question, e.g. What should every child in the world have a right to?" aria-label="Question"></textarea>
+      <textarea name="intro" maxlength="<%= LabController::MAX_INTRO %>" style="min-height: 0;" rows="2"
+                placeholder="Optional: one line under the question, to set the scene" aria-label="Intro"></textarea>
+      <div><button class="btn secondary" type="submit">Add question</button></div>
+    <% end %>
+    <p class="small muted" style="margin: 0;">It opens right away, at the bottom of the list, and is also posted in the forum
+      under your name. Hiding a question takes it out of the lab only; the forum post stays.</p>
+  </div>
 <% end %>

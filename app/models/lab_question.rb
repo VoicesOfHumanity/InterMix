@@ -8,7 +8,8 @@ class LabQuestion < ApplicationRecord
 
   validates :title, presence: true, length: { maximum: 255 }
 
-  scope :active, -> { where(active: true).order(:position, :id) }
+  scope :ordered, -> { order(:position, :id) }
+  scope :active, -> { where(active: true).ordered }
 
   def live_answers
     lab_answers.live

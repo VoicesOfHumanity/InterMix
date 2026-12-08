@@ -298,6 +298,97 @@ RSpec.describe '/lab/agree', type: :request do
     end
   end
 
+  describe 'managing questions' do
+    let!(:admin) do
+      p = Participant.new(email: "labadmin#{rand(1e9).to_i}@example.com",
+                          password: 'testtest', password_confirmation: 'testtest')
+      p.save!
+      p.update_columns(status: 'active', confirmed_at: Time.now, sysadmin: true)
+      cleanup << p
+      p
+    end
+    let(:new_title) { "Brand new question #{rand(1e9).to_i}?" }
+
+    after do
+      LabQuestion.where(title: new_title).find_each do |q|
+        Item.where(id: q.item_id).delete_all
+        q.destroy
+      end
+    end
+
+    it 'lets a sysadmin add a question, which is also a forum post by them' do
+      login_as(admin, scope: :participant)
+      get lab_index_path
+      expect(response.body).to include('Add a question')
+      post lab_questions_path, params: { title: "  #{new_title} ", intro: 'Set the scene.' }
+      q = LabQuestion.find_by!(title: new_title)
+      expect(response).to redirect_to(lab_question_path(q))
+      expect(q.active).to be true
+      expect(q.position).to be > question.reload.position
+      item = q.item
+      expect([item.posted_by, item.subject, item.is_first_in_thread, item.posted_via]).to eq([admin.id, new_title, true, 'lab'])
+      expect(item.html_content).to eq('<p>Set the scene.</p>')
+    end
+
+    it 'refuses short and duplicate titles' do
+      login_as(admin, scope: :participant)
+      post lab_questions_path, params: { title: 'Hm?' }
+      expect(flash[:alert]).to match(/between 5/)
+      post lab_questions_path, params: { title: question.title.upcase }
+      expect(flash[:alert]).to match(/already/)
+      expect(LabQuestion.where(title: 'Hm?')).to be_empty
+    end
+
+    it 'does not let others add, hide or move questions, or see the form' do
+      login_as(participant, scope: :participant)
+      get lab_index_path
+      expect(response.body).not_to include('Add a question')
+      post lab_questions_path, params: { title: new_title }
+      expect(response).to have_http_status(:forbidden)
+      post lab_visibility_path(question, active: '0')
+      expect(response).to have_http_status(:forbidden)
+      post lab_move_path(question, dir: 'up')
+      expect(response).to have_http_status(:forbidden)
+      expect(LabQuestion.where(title: new_title)).to be_empty
+      expect(question.reload.active).to be true
+    end
+
+    it 'hides a question from the lab but keeps its forum post, and can show it again' do
+      login_as(admin, scope: :participant)
+      post lab_visibility_path(question, active: '0')
+      expect(question.reload.active).to be false
+      expect(Item.find(question.item_id).censored).to be_falsey
+      get lab_index_path
+      expect(response.body).to include(question.title, 'show again')   # sysadmins still see it
+
+      Warden.test_reset!
+      login_as(participant, scope: :participant)
+      get lab_index_path
+      expect(response.body).not_to include(question.title)
+      expect { get lab_question_path(question) }.to raise_error(ActionController::RoutingError)
+
+      Warden.test_reset!
+      login_as(admin, scope: :participant)
+      post lab_visibility_path(question, active: '1')
+      expect(question.reload.active).to be true
+    end
+
+    it 'moves questions up and down' do
+      login_as(admin, scope: :participant)
+      post lab_questions_path, params: { title: new_title }
+      added = LabQuestion.find_by!(title: new_title)
+      order = -> { LabQuestion.ordered.pluck(:id) }
+      before = order.call
+      post lab_move_path(added, dir: 'up')
+      after_up = order.call
+      expect(after_up.index(added.id)).to eq(before.index(added.id) - 1)
+      post lab_move_path(added, dir: 'down')
+      expect(order.call).to eq(before)
+      post lab_move_path(added, dir: 'down')   # already last: nothing happens
+      expect(order.call).to eq(before)
+    end
+  end
+
   describe 'AI common-ground drafts' do
     it 'claims a drafting slot only every synth_every answers' do
       expect(question.claim_synthesis!).to be true    # 6 demo answers >= 3

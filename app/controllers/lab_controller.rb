@@ -12,16 +12,63 @@
 class LabController < ApplicationController
   layout 'lab'
 
-  before_action :load_question, except: [:index, :login, :visitor]
+  before_action :require_sysadmin, only: [:hide_answer, :synthesize, :create_question, :set_visibility, :move_question]
+  before_action :load_question, except: [:index, :login, :visitor, :create_question]
   before_action :require_login, only: [:pick, :create_answer]
-  before_action :require_sysadmin, only: [:hide_answer, :synthesize]
 
   MAX_ANSWERS_PER_QUESTION = 5
+  MAX_TITLE = 200
+  MAX_INTRO = 500
   MAX_ANSWERS_VISITOR = 50   # the visitor account is shared by everyone who uses it
 
   def index
-    @questions = LabQuestion.active.to_a
+    @admin = current_participant&.sysadmin
+    @questions = (@admin ? LabQuestion.ordered : LabQuestion.active).includes(:item).to_a
     @leaders = @questions.to_h { |q| [q.id, Lab::Tally.new(q).ranked.find(&:score)] }
+  end
+
+  # Sysadmins add questions from the index page. The question goes into the lab and
+  # into the forum (as a root post by whoever added it) at the same time.
+  def create_question
+    title = params[:title].to_s.squish
+    intro = params[:intro].to_s.squish
+    unless title.length.between?(5, MAX_TITLE)
+      return redirect_to(lab_index_path, alert: "A question needs to be between 5 and #{MAX_TITLE} characters.")
+    end
+    if intro.length > MAX_INTRO
+      return redirect_to(lab_index_path, alert: "The intro can be at most #{MAX_INTRO} characters.")
+    end
+    if LabQuestion.includes(:item).any? { |q| q.title.casecmp?(title) }
+      return redirect_to(lab_index_path, alert: 'There is already a question with that title.')
+    end
+
+    question = nil
+    LabQuestion.transaction do
+      question = LabQuestion.create!(title: title, intro: intro.presence,
+                                     position: (LabQuestion.maximum(:position) || -1) + 1, active: true)
+      Lab::Posting.question!(question, posted_by: current_participant.id)
+    end
+    redirect_to lab_question_path(question), notice: 'Question added. It is in the forum too.'
+  end
+
+  # Hidden questions disappear from the lab for everyone but sysadmins. Their forum
+  # post and the answers under it stay in the forum.
+  def set_visibility
+    @question.update!(active: params[:active] == '1')
+    redirect_to lab_index_path, notice: @question.active ? 'Question shown again.' : 'Question hidden from the lab.'
+  end
+
+  def move_question
+    list = LabQuestion.ordered.to_a
+    i = list.index(@question)
+    j = params[:dir] == 'up' ? i - 1 : i + 1
+    if j.between?(0, list.size - 1)
+      list[i], list[j] = list[j], list[i]
+      LabQuestion.transaction do
+        list.each_with_index { |q, pos| q.update_columns(position: pos) if q.position != pos }
+      end
+    end
+    redirect_to lab_index_path
   end
 
   def show

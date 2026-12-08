@@ -5,7 +5,10 @@ Rails.application.routes.draw do
     get  '/', action: :index, as: :index
     get  'login', action: :login, as: :login
     post 'visitor', action: :visitor, as: :visitor
+    post 'questions', action: :create_question, as: :questions
     constraints id: /\d+/ do
+      post ':id/visibility', action: :set_visibility, as: :visibility
+      post ':id/move', action: :move_question, as: :move
       get  ':id', action: :show, as: :question
       post ':id/pick', action: :pick, as: :pick
       get  ':id/results', action: :results, as: :results
