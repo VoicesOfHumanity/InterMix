@@ -381,8 +381,7 @@ class ItemsController < ApplicationController
         comments = Item.where(reply_to: item.id).order('id')
       end
       for comment in comments
-        plain_content = view_context.strip_tags(comment.html_content.to_s).strip
-        plain_content.gsub!(/\B[#]\S+\b/, '')
+        plain_content = ItemText.plain(comment.html_content).gsub(/\B[#]\S+\b/, '').strip
         if plain_content.length > 500
           com_content = plain_content[0,487] + '...'
           has_more = 1
@@ -432,7 +431,7 @@ class ItemsController < ApplicationController
         @comments << com
       end
 
-      plain_content = view_context.strip_tags(item.html_content.to_s).strip      # or sanitize(html_string, tags:[])
+      plain_content = ItemText.plain(item.html_content)
       content_without_hash = plain_content.gsub(/\B[#]\S+\b/, '').strip
       if content_without_hash.length > 190
         content_without_hash = content_without_hash[0,190]
@@ -472,8 +471,7 @@ class ItemsController < ApplicationController
       has_voted = cp ? item.has_voted(cp) : false
       
       content = item.html_content.to_s != '' ? item.html_content.to_s : item.short_content.to_s
-      plain_content = view_context.strip_tags(content).strip
-      plain_content.gsub!(/\B[#]\S+\b/, '')
+      plain_content = ItemText.plain(content).gsub(/\B[#]\S+\b/, '').strip
 
       short_content = item.short_content.to_s
       if short_content.strip == ""
@@ -555,8 +553,7 @@ class ItemsController < ApplicationController
       comments = Item.where(reply_to: item.id).order('id desc')
     end    
     for comment in comments
-      plain_content = view_context.strip_tags(comment.html_content.to_s).strip
-      plain_content.gsub!(/\B[#]\S+\b/, '')
+      plain_content = ItemText.plain(comment.html_content).gsub(/\B[#]\S+\b/, '').strip
       if plain_content.length > 500
         com_content = plain_content[0,487] + '...'
         has_more = 1
@@ -629,7 +626,7 @@ class ItemsController < ApplicationController
     end 
     user_img_link = "https://#{BASEDOMAIN}#{user_img_link}"
 
-    plain_content = view_context.strip_tags(item.html_content.to_s).strip      # or sanitize(html_string, tags:[])
+    plain_content = ItemText.plain(item.html_content)
     content_without_hash = plain_content.gsub(/\B[#]\S+\b/, '').strip
     if content_without_hash.length > 190
       content_without_hash = content_without_hash[0,190]
@@ -1549,7 +1546,7 @@ class ItemsController < ApplicationController
     # Add hashtags back to message
     message = message + "\n\n" + hashtags.join(' ') unless hashtags.empty?
     
-    html_content = "<p>" + message.gsub(/\n/, "<br />") + "</p>"
+    html_content = ItemText.paragraphs_html(message)   # one Enter = new paragraph
     short_content = message[0,140]
 
     @item = Item.new()
