@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_08_120000) do
+ActiveRecord::Schema.define(version: 2026_12_08_130000) do
 
   create_table "action_text_rich_texts", options: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci", force: :cascade do |t|
     t.string "name", null: false
@@ -797,6 +797,19 @@ ActiveRecord::Schema.define(version: 2026_12_08_120000) do
     t.datetime "updated_at", null: false
     t.integer "item_id"
     t.index ["item_id"], name: "index_lab_questions_on_item_id", unique: true
+  end
+
+  create_table "lab_ratings", options: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci", force: :cascade do |t|
+    t.integer "participant_id", null: false
+    t.integer "lab_answer_id", null: false
+    t.integer "rating_id", null: false
+    t.integer "approval", null: false
+    t.integer "interest", null: false
+    t.boolean "released", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["participant_id", "lab_answer_id"], name: "index_lab_ratings_on_participant_id_and_lab_answer_id", unique: true
+    t.index ["rating_id"], name: "index_lab_ratings_on_rating_id"
   end
 
   create_table "lab_votes", options: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci", force: :cascade do |t|

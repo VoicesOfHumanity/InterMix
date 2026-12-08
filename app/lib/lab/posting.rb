@@ -11,8 +11,8 @@
 #     them, and the ActivityPub outbox leaves out posted_via 'lab'
 #   - get e-mailed: script/mail_send.rb skips posted_via 'lab'
 #   - get tweeted: tweeted_user/tweeted_group are set
-#   - count as ratings: picks stay in lab_votes, and an answer does not give the
-#     question an interest rating the way a forum reply does
+# Picks are kept in lab_votes and also translated into ordinary ratings on the posts
+# (Lab::Ratings); writing an answer gives the question interest 4, like a forum reply.
 module Lab
   module Posting
     VIA = 'lab'
@@ -48,6 +48,7 @@ module Lab
       answer.item_id = item.id
       answer.save!
       root.update_columns(edit_locked: true) if root.posted_by != participant_id
+      Ratings.answered!(root, participant_id) unless answer.ai?
       Item.invalidate_cache_on_item_change
       answer
     end

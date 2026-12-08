@@ -56,6 +56,7 @@ class LabController < ApplicationController
                                    picked: picked.include?(answer_id)))
       end
     end
+    Lab::Ratings.sync!(current_participant.id, @question.lab_answers.where(id: shown).to_a)
     session.delete(:lab_round)
     flash[:lab_picked] = picked
     redirect_to lab_results_path(@question)

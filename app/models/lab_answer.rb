@@ -9,6 +9,7 @@ class LabAnswer < ApplicationRecord
   belongs_to :participant, optional: true
   belongs_to :item, optional: true
   has_many :lab_votes, dependent: :delete_all
+  has_many :lab_ratings, dependent: :delete_all
 
   validates :body, presence: true, length: { minimum: 3, maximum: MAX_LENGTH }
   validates :author_kind, inclusion: { in: %w[person ai demo] }

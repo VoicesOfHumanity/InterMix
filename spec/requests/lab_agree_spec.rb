@@ -38,7 +38,11 @@ RSpec.describe '/lab/agree', type: :request do
     Warden.test_reset!
     Lab::Ai.provider = nil
     MetamapNodeParticipant.where(participant_id: participant.id).delete_all
-    Item.where(id: [question.item_id] + question.lab_answers.pluck(:item_id)).delete_all
+    item_ids = [question.item_id] + question.lab_answers.pluck(:item_id)
+    LabRating.where(lab_answer_id: question.lab_answers.select(:id)).delete_all
+    Rating.where(item_id: item_ids).delete_all
+    ItemRatingSummary.where(item_id: item_ids).delete_all
+    Item.where(id: item_ids).delete_all
     question.destroy
     cleanup.each { |r| r.destroy rescue nil }
   end
@@ -137,8 +141,6 @@ RSpec.describe '/lab/agree', type: :request do
       expect(item.remote_delivery_done).to be true
       expect(item.html_content).to eq('<p>Fish &amp; chips &lt;for all&gt;</p>')
       expect(mine.body).to eq('Fish & chips <for all>')
-      # no interest rating on the question, unlike a forum reply
-      expect(Rating.where(item_id: question.item_id, participant_id: participant.id)).not_to exist
     end
 
     it 'follows the post: forum edits show, and a censored post leaves the lab' do
@@ -190,6 +192,78 @@ RSpec.describe '/lab/agree', type: :request do
     it 'gives no score until two groups have enough votes' do
       vote(Lab::Tally::MIN_SHOWN - 1, picks: ['Alpha answer'], gender: 207)
       expect(Lab::Tally.new(question).row_for(answers[0].id).score).to be_nil
+    end
+  end
+
+  describe 'picks become forum ratings' do
+    let!(:posted) do
+      %w[Golf Hotel Juliet].map do |w|
+        Lab::Posting.answer!(question, body: "#{w} posted", participant_id: host.id, author_kind: 'person')
+      end
+    end
+
+    def round(picks, shown: posted)
+      token = SecureRandom.hex(12)
+      shown.each do |a|
+        LabVote.create!(lab_question: question, lab_answer: a, participant_id: participant.id,
+                        round_token: token, picked: picks.include?(a))
+      end
+      Lab::Ratings.sync!(participant.id, shown)
+    end
+
+    def rating_on(answer)
+      Rating.find_by(item_id: answer.item_id, participant_id: participant.id)
+    end
+
+    it 'maps a record of picks onto approval/interest, never negative' do
+      expect(Lab::Ratings.approval_for(0, 0)).to be_nil
+      expect(Lab::Ratings.approval_for(4, 0)).to be_nil
+      expect(Lab::Ratings.approval_for(4, 2)).to eq(1)
+      expect(Lab::Ratings.approval_for(3, 3)).to eq(2)
+    end
+
+    it 'gives +2 for always picked, +1 for sometimes, nothing for never, and updates the post' do
+      golf, hotel, juliet = posted
+      round([golf, hotel])
+      round([golf])
+      expect(rating_on(golf)).to have_attributes(approval: 2, interest: 2, rating_type: 'AllRatings')
+      expect(rating_on(hotel)).to have_attributes(approval: 1, interest: 1)
+      expect(rating_on(juliet)).to be_nil
+      expect(golf.item.reload.approval.to_f).to eq(2.0)
+      expect(ItemRatingSummary.find_by(item_id: golf.item_id).app_count).to eq(1)
+    end
+
+    it 'leaves a rating given in the forum alone' do
+      golf = posted.first
+      Rating.create!(item_id: golf.item_id, participant_id: participant.id, rating_type: 'AllRatings',
+                     approval: -3, interest: 3, importance: 0)
+      round([golf])
+      expect(rating_on(golf)).to have_attributes(approval: -3, interest: 3)
+      expect(LabRating.where(lab_answer_id: golf.id)).not_to exist
+    end
+
+    it 'lets go once the person changes the rating in the forum' do
+      golf = posted.first
+      round([golf])
+      rating_on(golf).update!(approval: 3, interest: 3)   # a thumb click in the forum
+      round([])
+      expect(rating_on(golf)).to have_attributes(approval: 3, interest: 3)
+      expect(LabRating.find_by(lab_answer_id: golf.id)).to be_released
+    end
+
+    it 'records picks through the voting page' do
+      login_as(participant, scope: :participant)
+      choice = posted.first.id
+      get "/lab/agree/#{question.id}", params: { include: choice }
+      expect(session[:lab_round]['ids']).to include(choice)
+      post "/lab/agree/#{question.id}/pick", params: { token: session[:lab_round]['token'], picked: [choice] }
+      expect(Rating.find_by(item_id: LabAnswer.find(choice).item_id, participant_id: participant.id).approval).to eq(2)
+    end
+
+    it 'gives the question interest 4 when you answer it, as a forum reply does' do
+      login_as(participant, scope: :participant)
+      post "/lab/agree/#{question.id}/answers", params: { body: 'An answer of mine' }
+      expect(Rating.find_by(item_id: question.item_id, participant_id: participant.id).interest).to eq(4)
     end
   end
 
