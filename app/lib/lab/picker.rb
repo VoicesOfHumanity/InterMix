@@ -19,9 +19,20 @@ module Lab
       @rng = rng
     end
 
+    # How many answers someone may pick from a round of n: up to 2, but never all of
+    # them, since picking every answer shown says nothing. 0 means no vote is possible.
+    def self.max_picks(n)
+      n.clamp(1, 3) - 1
+    end
+
+    # Answers this voter could be shown (everyone else's live answers)
+    def pool_size
+      pool.size
+    end
+
     # include: an answer id the voter asked to see (e.g. "back that one instead")
     def pick(include: nil)
-      pool = @tally.ranked.reject { |r| own?(r.answer) }
+      pool = self.pool
       return pool.map(&:answer).shuffle(random: @rng) if pool.size <= ROUND_SIZE
 
       seen = seen_counts
@@ -42,6 +53,10 @@ module Lab
       take.call(pool.sort_by { |r| [r.overall.shown, seen[r.answer.id] || 0, @rng.rand] }, ROUND_SIZE)
 
       chosen.first(ROUND_SIZE).map(&:answer).shuffle(random: @rng)
+    end
+
+    def pool
+      @pool ||= @tally.ranked.reject { |r| own?(r.answer) }
     end
 
     private

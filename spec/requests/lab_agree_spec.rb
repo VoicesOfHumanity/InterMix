@@ -175,6 +175,37 @@ RSpec.describe '/lab/agree', type: :request do
     end
   end
 
+  describe 'with few answers from other people' do
+    before do
+      login_as(participant, scope: :participant)
+      answers.drop(1).each(&:delete)                     # leave one demo answer (Alpha)
+      Lab::Posting.answer!(question, body: 'Mine, not shown to me', participant_id: participant.id, author_kind: 'person')
+    end
+
+    it 'does not ask for a vote with only one answer to choose from, and lists your own' do
+      get "/lab/agree/#{question.id}"
+      expect(response.body).to include("only one answer from someone else")
+      expect(response.body).to include('Alpha answer')
+      expect(response.body).to include('Your answers')
+      expect(response.body).to include('Mine, not shown to me')
+      expect(response.body).not_to include('id="pickform"')
+      expect(session[:lab_round]).to be_nil
+    end
+
+    it 'asks for one pick out of two, and refuses both' do
+      question.lab_answers.create!(body: 'Bravo again', author_kind: 'demo')
+      get "/lab/agree/#{question.id}"
+      expect(response.body).to include('Which do you agree with more?')
+      expect(response.body).not_to include('Show me others')
+      round = session[:lab_round]
+      expect(round['ids'].size).to eq(2)
+      post "/lab/agree/#{question.id}/pick", params: { token: round['token'], picked: round['ids'] }
+      expect(LabVote.where(lab_question_id: question.id).count).to eq(0)
+      post "/lab/agree/#{question.id}/pick", params: { token: round['token'], picked: round['ids'].first(1) }
+      expect(LabVote.where(lab_question_id: question.id, picked: true).count).to eq(1)
+    end
+  end
+
   describe Lab::Tally do
     it 'ranks the answer every group picks above one only a single group loves' do
       # Alpha: picked by both genders. Bravo: loved by men, ignored by women.

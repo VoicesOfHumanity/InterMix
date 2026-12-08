@@ -30,10 +30,18 @@ class LabController < ApplicationController
       @preview = @tally.ranked.first(3)
       return render :teaser
     end
-    @answers = Lab::Picker.new(@question, current_participant, tally: @tally).pick(include: params[:include])
-    @token = SecureRandom.hex(12)
-    session[:lab_round] = { 'token' => @token, 'question_id' => @question.id, 'ids' => @answers.map(&:id) }
+    picker = Lab::Picker.new(@question, current_participant, tally: @tally)
+    @answers = picker.pick(include: params[:include])
+    @pool_size = picker.pool_size
+    @max_picks = Lab::Picker.max_picks(@answers.size)
+    if @max_picks.positive?
+      @token = SecureRandom.hex(12)
+      session[:lab_round] = { 'token' => @token, 'question_id' => @question.id, 'ids' => @answers.map(&:id) }
+    else
+      session.delete(:lab_round)
+    end
     @snapshot = Lab::Groups.snapshot(current_participant)
+    @own_answers = own_answers.live.includes(:item).order(:id).to_a
     @answer_count = own_answers.count
   end
 
@@ -44,8 +52,9 @@ class LabController < ApplicationController
     end
     shown = Array(round['ids']).map(&:to_i)
     picked = Array(params[:picked]).map(&:to_i).uniq & shown
-    unless picked.size.between?(1, 2)
-      return redirect_to(lab_question_path(@question), alert: 'Pick one or two answers.')
+    max = Lab::Picker.max_picks(shown.size)
+    unless max.positive? && picked.size.between?(1, max)
+      return redirect_to(lab_question_path(@question), alert: max == 1 ? 'Pick one answer.' : 'Pick one or two answers.')
     end
 
     snap = Lab::Groups.snapshot(current_participant)

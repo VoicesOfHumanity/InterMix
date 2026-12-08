@@ -5,13 +5,21 @@
 
 <div class="layout">
   <section>
-    <% if @answers.empty? %>
-      <div class="card">
-        <p>Nobody has answered yet. Be the first &mdash; your answer will be shown to the next people who come by.</p>
+    <% if @max_picks.zero? %>
+      <div class="card stack">
+        <% if @answers.empty? %>
+          <p><%= @own_answers.any? ? 'Nobody else has answered yet.' : 'Nobody has answered yet. Be the first' %>
+             &mdash; answers are shown to the next people who come by.</p>
+        <% else %>
+          <p>So far there&rsquo;s only one answer from someone else, so there&rsquo;s nothing to compare yet:</p>
+          <p class="card" style="margin: 0;"><%= @answers.first.body %> <%= lab_author_badge(@answers.first) %></p>
+        <% end %>
+        <p class="small muted">Voting starts once there are at least two answers from other people.
+          You can add more of your own, or <%= link_to 'see the results so far', lab_results_path(@question) %>.</p>
       </div>
     <% else %>
-      <h2>Pick the two you agree with most</h2>
-      <%= form_with url: lab_pick_path(@question), method: :post, local: true, id: 'pickform' do %>
+      <h2><%= @max_picks == 1 ? 'Which do you agree with more?' : 'Pick the two you agree with most' %></h2>
+      <%= form_with url: lab_pick_path(@question), method: :post, local: true, id: 'pickform', data: { max: @max_picks } do %>
         <%= hidden_field_tag :token, @token %>
         <div class="choices">
           <% @answers.each do |a| %>
@@ -26,10 +34,22 @@
         </div>
         <div class="sticky-submit">
           <button class="btn block" type="submit" id="pickbtn" disabled>See how you compare</button>
-          <div class="counter" id="pickcount" aria-live="polite">Choose 2 (or 1, if only one fits)</div>
+          <div class="counter" id="pickcount" aria-live="polite"></div>
         </div>
       <% end %>
-      <p class="small"><%= link_to 'None of these? Show me five others', lab_question_path(@question) %></p>
+      <% if @pool_size > @answers.size %>
+        <p class="small"><%= link_to 'None of these? Show me others', lab_question_path(@question) %></p>
+      <% end %>
+    <% end %>
+
+    <% if @own_answers.any? %>
+      <div class="card small stack" style="margin-top: 16px;">
+        <h2 style="margin: 0;">Your answers</h2>
+        <p class="muted" style="margin: 0;">You won&rsquo;t be shown these yourself &mdash; other people vote on them.</p>
+        <ul style="margin: 0; padding-left: 1.2em;">
+          <% @own_answers.each do |a| %><li><%= a.body %></li><% end %>
+        </ul>
+      </div>
     <% end %>
   </section>
 
@@ -70,6 +90,7 @@
   (function () {
     var form = document.getElementById('pickform');
     if (form) {
+      var max = parseInt(form.dataset.max, 10) || 2;
       var boxes = form.querySelectorAll('input[name="picked[]"]');
       var btn = document.getElementById('pickbtn');
       var count = document.getElementById('pickcount');
@@ -77,12 +98,13 @@
         var n = 0;
         boxes.forEach(function (b) { if (b.checked) n++; });
         boxes.forEach(function (b) {
-          var lock = n >= 2 && !b.checked;
+          var lock = n >= max && !b.checked;
           b.disabled = lock;
           b.closest('.choice').classList.toggle('locked', lock);
         });
         btn.disabled = n === 0;
-        count.textContent = n === 0 ? 'Choose 2 (or 1, if only one fits)' : n === 1 ? '1 chosen — pick one more, or continue' : '2 chosen';
+        count.textContent = max === 1 ? (n === 0 ? 'Choose one' : '1 chosen')
+          : n === 0 ? 'Choose 2 (or 1, if only one fits)' : n === 1 ? '1 chosen — pick one more, or continue' : '2 chosen';
       };
       boxes.forEach(function (b) { b.addEventListener('change', update); });
       update();
