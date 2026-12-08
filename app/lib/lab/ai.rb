@@ -159,12 +159,17 @@ module Lab
       return nil unless result && result['statement'].present?
 
       valid_ids = human.map { |r| r.answer.id }
-      question.lab_answers.create(
+      Posting.answer!(
+        question,
+        participant_id: Posting.ai_participant!.id,
         author_kind: 'ai',
         body: result['statement'].strip.delete_prefix('"').delete_suffix('"').truncate(LabAnswer::MAX_LENGTH),
         source_answer_ids: (Array(result['based_on_ids']).map(&:to_i) & valid_ids).join(','),
         ai_note: result['note'].to_s
-      ).then { |a| a.persisted? ? a : nil }
+      )
+    rescue ActiveRecord::RecordInvalid => e
+      Rails.logger.warn("Lab::Ai.draft_common_ground q=#{question.id}: #{e.message}")
+      nil
     end
   end
 end

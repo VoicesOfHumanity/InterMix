@@ -6,6 +6,9 @@
   <span><b><%= @rows.size %></b> answers</span>
   <span><b><%= @tally.total_voters %></b> people voting</span>
   <span><b><%= @tally.total_rounds %></b> rounds</span>
+  <% if @question.item_id %>
+    <span><%= link_to 'Discuss it in the forum →', view_item_path(@question.item_id) %></span>
+  <% end %>
 </div>
 
 <div class="layout">

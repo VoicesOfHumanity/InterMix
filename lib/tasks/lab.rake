@@ -1,6 +1,8 @@
 # Tasks for the /lab/agree experiment.
 #
-#   rake lab:questions          create the starter questions (idempotent)
+#   rake lab:questions[POSTER_ID]   create the starter questions and their posts (idempotent)
+#   rake lab:link_items[POSTER_ID]  give existing questions and real answers their posts
+#                                   (one-off for the 2026-12-08 merge; idempotent)
 #   rake lab:demo_seed          add simulated answers + votes so the pages show what
 #                               it looks like with activity (staging only!)
 #   rake lab:demo_clear         remove everything lab:demo_seed added
@@ -78,23 +80,47 @@ namespace :lab do
     }
   end
 
-  desc 'Create the starter /lab/agree questions (idempotent)'
-  task questions: :environment do
+  # Who question posts are posted by: the given participant id, else the first sysadmin
+  def lab_question_poster(arg)
+    id = arg.presence&.to_i || Participant.where(sysadmin: true).order(:id).pick(:id)
+    abort 'No poster: pass a participant id, e.g. rake "lab:questions[123]"' unless id && Participant.exists?(id)
+    id
+  end
+
+  desc 'Create the starter /lab/agree questions and their posts (idempotent): rake lab:questions[POSTER_ID]'
+  task :questions, [:poster_id] => :environment do |_, args|
+    poster = lab_question_poster(args[:poster_id])
     LAB_QUESTIONS.each_with_index do |q, i|
       rec = LabQuestion.find_or_initialize_by(title: q[:title])
-      rec.update!(intro: q[:intro], position: i, active: true)
-      puts "question #{rec.id}: #{rec.title}"
+      rec.update!(intro: q[:intro], position: i, active: true) if rec.new_record?
+      item = Lab::Posting.question!(rec, posted_by: poster)
+      puts "question #{rec.id} (post #{item.id}): #{rec.title}"
     end
   end
 
+  desc 'Give existing /lab/agree questions and real answers their posts: rake lab:link_items[POSTER_ID]'
+  task :link_items, [:poster_id] => :environment do |_, args|
+    poster = lab_question_poster(args[:poster_id])
+    LabQuestion.order(:id).each do |q|
+      item = Lab::Posting.question!(q, posted_by: poster)
+      linked = 0
+      q.lab_answers.where(item_id: nil).where.not(author_kind: 'demo').order(:id).each do |a|
+        Lab::Posting.link_answer!(a)
+        linked += 1
+      end
+      puts "question #{q.id} -> post #{item.id}, #{linked} answers linked"
+    end
+    Item.invalidate_cache_on_item_change
+  end
+
   desc 'Seed simulated answers and votes for the /lab/agree demo (staging)'
-  task demo_seed: :questions do
+  task demo_seed: :environment do
     rng = Random.new(42)
     labels = Lab::Groups::DIMENSIONS.to_h { |_, d| [d[:column], d[:groups]] }
     voter_id = -(LabVote.where('participant_id < 0').minimum(:participant_id).to_i.abs + 1)
 
     LAB_QUESTIONS.each_with_index do |q, qi|
-      question = LabQuestion.find_by!(title: q[:title])
+      question = LabQuestion.find_by(title: q[:title]) or abort('Run rake lab:questions first')
       if question.lab_answers.where(author_kind: 'demo').exists?
         puts "#{question.id}: already has demo data, skipping (run lab:demo_clear first to redo)"
         next

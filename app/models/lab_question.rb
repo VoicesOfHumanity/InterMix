@@ -1,6 +1,9 @@
-# A question in the /lab/agree experiment. See db/migrate/20261109120000_create_lab_tables.rb
+# A question in /lab/agree. See db/migrate/20261109120000_create_lab_tables.rb.
+# Since 2026-12-08 each question is also a root post on the main site (item_id, see
+# Lab::Posting); this row keeps the lab's own settings for it.
 class LabQuestion < ApplicationRecord
   has_many :lab_answers, dependent: :delete_all
+  belongs_to :item, optional: true
   has_many :lab_votes, dependent: :delete_all
 
   validates :title, presence: true, length: { maximum: 255 }
@@ -8,7 +11,12 @@ class LabQuestion < ApplicationRecord
   scope :active, -> { where(active: true).order(:position, :id) }
 
   def live_answers
-    lab_answers.where(status: 'active')
+    lab_answers.live
+  end
+
+  # The post's subject wins, so an edit in the forum shows here too
+  def title
+    item&.subject.presence || self[:title]
   end
 
   def human_answer_count

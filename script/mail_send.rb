@@ -169,6 +169,9 @@ for p in participants
     
     for item in items
       
+      # /lab/agree questions and answers are posts, but are not mailed (app/lib/lab/posting.rb)
+      next if item.posted_via == 'lab'
+
       puts "    ##{item.id}: #{item.created_at}: #{item.subject} : #{item.tag_list}" if testonly
       #puts "    item.tag_list:#{item.tag_list.inspect}"
             

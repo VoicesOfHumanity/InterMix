@@ -67,7 +67,7 @@ module Lab
     private
 
     def build_rows
-      answers = @question.live_answers.to_a
+      answers = @question.live_answers.includes(:item).to_a
       overall = cells(@question.lab_votes.group(:lab_answer_id))
       by_dim = Groups::DIMENSIONS.to_h do |key, dim|
         [key, cells(@question.lab_votes.group(:lab_answer_id, dim[:column]))]

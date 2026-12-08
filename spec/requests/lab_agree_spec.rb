@@ -5,7 +5,19 @@ require 'rails_helper'
 
 RSpec.describe '/lab/agree', type: :request do
   let!(:cleanup) { [] }
-  let!(:question) { LabQuestion.create!(title: "Test question #{rand(1e9).to_i}", synth_every: 3) }
+  let!(:host) do
+    p = Participant.new(email: "labhost#{rand(1e9).to_i}@example.com",
+                        password: 'testtest', password_confirmation: 'testtest')
+    p.save!
+    p.update_columns(status: 'active', confirmed_at: Time.now)
+    cleanup << p
+    p
+  end
+  let!(:question) do
+    q = LabQuestion.create!(title: "Test question #{rand(1e9).to_i}", intro: 'An intro', synth_every: 3)
+    Lab::Posting.question!(q, posted_by: host.id)
+    q
+  end
   let!(:answers) do
     %w[Alpha Bravo Charlie Delta Echo Foxtrot].map do |w|
       question.lab_answers.create!(body: "#{w} answer", author_kind: 'demo')
@@ -26,6 +38,7 @@ RSpec.describe '/lab/agree', type: :request do
     Warden.test_reset!
     Lab::Ai.provider = nil
     MetamapNodeParticipant.where(participant_id: participant.id).delete_all
+    Item.where(id: [question.item_id] + question.lab_answers.pluck(:item_id)).delete_all
     question.destroy
     cleanup.each { |r| r.destroy rescue nil }
   end
@@ -110,6 +123,42 @@ RSpec.describe '/lab/agree', type: :request do
       end
     end
 
+    it 'posts the answer as an ordinary reply to the question post, kept out of mail and federation' do
+      post "/lab/agree/#{question.id}/answers", params: { body: 'Fish & chips <for all>' }
+      mine = question.lab_answers.order(:id).last
+      item = mine.item
+      expect(item).to be_present
+      expect(item.posted_by).to eq(participant.id)
+      expect(item.reply_to).to eq(question.item_id)
+      expect(item.first_in_thread).to eq(question.item_id)
+      expect(item.is_first_in_thread).to be false
+      expect(item.posted_to_forum).to be true
+      expect(item.posted_via).to eq('lab')
+      expect(item.remote_delivery_done).to be true
+      expect(item.html_content).to eq('<p>Fish &amp; chips &lt;for all&gt;</p>')
+      expect(mine.body).to eq('Fish & chips <for all>')
+      # no interest rating on the question, unlike a forum reply
+      expect(Rating.where(item_id: question.item_id, participant_id: participant.id)).not_to exist
+    end
+
+    it 'follows the post: forum edits show, and a censored post leaves the lab' do
+      post "/lab/agree/#{question.id}/answers", params: { body: 'First wording' }
+      mine = question.lab_answers.order(:id).last
+      mine.item.update_columns(html_content: '<p>Second wording</p>')
+      expect(mine.reload.body).to eq('Second wording')
+      expect(question.live_answers).to include(mine)
+      mine.item.update_columns(censored: true)
+      expect(question.live_answers).not_to include(mine)
+      mine.item.delete
+      expect(question.live_answers).not_to include(mine)
+    end
+
+    it 'leaves lab posts out of the ActivityPub outbox query' do
+      post "/lab/agree/#{question.id}/answers", params: { body: 'Not for the fediverse' }
+      ids = Item.where(posted_by: participant.id).where("posted_via IS NULL OR posted_via <> 'lab'").pluck(:id)
+      expect(ids).not_to include(question.lab_answers.order(:id).last.item_id)
+    end
+
     it 'offers the existing answer when the AI calls it a duplicate, and keeps it if insisted' do
       fake = Object.new
       def fake.json(**) = { 'duplicate_of_id' => LabAnswer.find_by(body: 'Alpha answer').id, 'reason' => 'Same idea.' }
@@ -162,6 +211,12 @@ RSpec.describe '/lab/agree', type: :request do
       expect(draft).to be_ai
       expect(draft.body).to eq('Shared ground.')
       expect(draft.source_ids).to eq([answers[0].id])
+      ai = Participant.find_by(email: Lab::Posting::AI_EMAIL)
+      cleanup << ai
+      expect(ai.name).to eq('Common ground (AI draft)')
+      expect(ai.no_email).to be true
+      expect(draft.item.posted_by).to eq(ai.id)
+      expect(draft.item.reply_to).to eq(question.item_id)
     end
   end
 end

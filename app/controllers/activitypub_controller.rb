@@ -172,7 +172,9 @@ class ActivitypubController < ApplicationController
 
     @account_url = @account.account_url
     
-    items = Item.where(posted_by: @account.id, censored: false, intra_com: 'public', intra_conv: 'public', wall_delivery: 'public').order("id desc")
+    # /lab/agree posts are not federated (app/lib/lab/posting.rb)
+    items = Item.where(posted_by: @account.id, censored: false, intra_com: 'public', intra_conv: 'public', wall_delivery: 'public')
+                .where("posted_via IS NULL OR posted_via <> 'lab'").order("id desc")
     for item in items
       unique_post_id = "https://#{BASEDOMAIN}/p_#{item.posted_by}_#{item.id}"
       from_participant = item.participant

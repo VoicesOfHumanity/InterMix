@@ -1,7 +1,8 @@
 # /lab/agree - "Can humanity agree on anything? Let's find out."
 #
-# A candidate for reviving Voices of Humanity, kept apart from the rest of the site
-# until Roger has seen it: own tables (lab_*), own layout, no menu links.
+# A candidate for reviving Voices of Humanity with its own front end. Questions and
+# answers are ordinary posts on the main site (Lab::Posting); the lab_* tables hold
+# its settings and the pick-2-of-5 votes.
 #
 #   pick a question -> see 5 answers -> pick the 2 you agree with most -> see how
 #   your picks compare across genders, generations and regions -> add your own
@@ -80,7 +81,7 @@ class LabController < ApplicationController
     end
 
     if params[:confirm] != '1' && Lab::Ai.enabled?
-      candidates = @question.live_answers.order(id: :desc).limit(200).to_a
+      candidates = @question.live_answers.includes(:item).order(id: :desc).limit(200).to_a
       @duplicate, @reason = Lab::Ai.find_duplicate(@question, body, candidates)
       if @duplicate
         @body = body
@@ -89,15 +90,21 @@ class LabController < ApplicationController
     end
 
     snap = Lab::Groups.snapshot(current_participant)
-    @question.lab_answers.create!(body: body, participant_id: current_participant.id, author_kind: 'person',
-                                  gender_id: snap[:gender_id], generation_id: snap[:generation_id],
-                                  region: snap[:region])
+    Lab::Posting.answer!(@question, body: body, participant_id: current_participant.id, author_kind: 'person',
+                         gender_id: snap[:gender_id], generation_id: snap[:generation_id], region: snap[:region])
     LabSynthesizeJob.perform_later(@question.id) if Lab::Ai.enabled? && @question.claim_synthesis!
     redirect_to lab_question_path(@question), notice: 'Your answer is in. Other people will start seeing it in their rounds.'
   end
 
   def hide_answer
-    @question.lab_answers.where(id: params[:answer_id]).update_all(status: 'hidden')
+    answers = @question.lab_answers.where(id: params[:answer_id])
+    # Hiding is moderation, so the post goes from the forum too
+    item_ids = answers.where.not(item_id: nil).pluck(:item_id)
+    if item_ids.any?
+      Item.where(id: item_ids).update_all(censored: true, moderated_at: Time.now, moderated_by: current_participant.id.to_s)
+      Item.invalidate_cache_on_item_change
+    end
+    answers.update_all(status: 'hidden')
     redirect_to lab_results_path(@question), notice: 'Answer hidden.'
   end
 

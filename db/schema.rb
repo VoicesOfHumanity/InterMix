@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_11_09_120000) do
+ActiveRecord::Schema.define(version: 2026_12_08_120000) do
 
   create_table "action_text_rich_texts", options: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_uca1400_ai_ci", force: :cascade do |t|
     t.string "name", null: false
@@ -780,6 +780,8 @@ ActiveRecord::Schema.define(version: 2026_11_09_120000) do
     t.text "ai_note"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "item_id"
+    t.index ["item_id"], name: "index_lab_answers_on_item_id", unique: true
     t.index ["lab_question_id", "status"], name: "index_lab_answers_on_lab_question_id_and_status"
     t.index ["participant_id"], name: "index_lab_answers_on_participant_id"
   end
@@ -793,6 +795,8 @@ ActiveRecord::Schema.define(version: 2026_11_09_120000) do
     t.integer "answers_at_last_synth", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "item_id"
+    t.index ["item_id"], name: "index_lab_questions_on_item_id", unique: true
   end
 
   create_table "lab_votes", options: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci", force: :cascade do |t|
